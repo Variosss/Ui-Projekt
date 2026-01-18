@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ETAP 4 - Zarządzanie pojazdami z walidacją</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.2/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        .toast-container {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 1050;
+        }
+    </style>
+</head>
+<body>
+    <div class="container mt-5 mb-5">
+        <h1 class="mb-4">System zarządzania pojazdami</h1>
+        
+        <!-- Alerty -->
+        <div id="alertContainer"></div>
+        
+        <!-- Przycisk dodawania -->
+        <button class="btn btn-primary mb-3" data-bs-toggle="modal" data-bs-target="#vehicleModal" onclick="openAddModal()">
+            Dodaj pojazd
+        </button>
+        
+        <!-- Tabela pojazdów -->
+        <div class="table-responsive">
+            <table class="table table-striped table-hover">
+                <thead class="table-dark">
+                    <tr>
+                        <th>Marka</th>
+                        <th>Model</th>
+                        <th>Numer rejestracyjny</th>
+                        <th>Rok produkcji</th>
+                        <th>Data przeglądu</th>
+                        <th>Akcje</th>
+                    </tr>
+                </thead>
+                <tbody id="vehicleTable">
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="modal fade" id="vehicleModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="modalTitle">Dodaj nowy pojazd</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="vehicleForm" novalidate>
+                        <div class="mb-3">
+                            <label for="brand" class="form-label">Marka *</label>
+                            <input type="text" class="form-control" id="brand" required minlength="2">
+                            <div class="invalid-feedback">
+                                Podaj markę pojazdu (min. 2 znaki)
+                            </div>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label for="model" class="form-label">Model *</label>
+                            <input type="text" class="form-control" id="model" required minlength="1">
+                            <div class="invalid-feedback">
+                                Podaj model pojazdu
+                            </div>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label for="regNumber" class="form-label">Numer rejestracyjny *</label>
+                            <input type="text" class="form-control" id="regNumber" 
+                                   pattern="[0-9A-Z]{2,3}\s?[0-9A-Z]{4,5}" 
+                                   required
+                                   placeholder="np. WA12345 lub GD ABC12">
+                            <div class="invalid-feedback">
+                                Podaj prawidłowy numer rejestracyjny (np. WA12345)
+                            </div>
+                            <div class="form-text">Format: 2-3 znaki + 4-5 znaków</div>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label for="year" class="form-label">Rok produkcji *</label>
+                            <input type="number" class="form-control" id="year" 
+                                   min="1800" max="2026" required
+                                   placeholder="np. 2020">
+                            <div class="invalid-feedback">
+                                Podaj rok produkcji (1800-2026)
+                            </div>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label for="inspectionDate" class="form-label">Data przeglądu *</label>
+                            <input type="date" class="form-control" id="inspectionDate" required>
+                            <div class="invalid-feedback">
+                                Podaj datę przeglądu
+                            </div>
+                        </div>
+                        
+                        <small class="text-muted">* - pola wymagane</small>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Anuluj</button>
+                    <button type="button" class="btn btn-primary" onclick="saveVehicle()">Zapisz pojazd</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="deleteModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title">Potwierdź usunięcie</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-0">Czy na pewno chcesz usunąć pojazd <strong id="deleteVehicleName"></strong>?</p>
+                    <p class="text-muted mt-2 mb-0">Tej operacji nie można cofnąć.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Nie, anuluj</button>
+                    <button type="button" class="btn btn-danger" onclick="confirmDeleteVehicle()">Tak, usuń</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.2/js/bootstrap.bundle.min.js"></script>
+    <script>
+        let vehicles = [
+            {brand: 'Toyota', model: 'Corolla', regNumber: 'WA12345', year: 2020, inspectionDate: '2025-03-15'},
+            {brand: 'BMW', model: 'X5', regNumber: 'KR98765', year: 2019, inspectionDate: '2025-05-20'}
+        ];
+        let editIndex = -1;
+        let deleteIndex = -1;
+
+        function renderTable() {
+            const tbody = document.getElementById('vehicleTable');
+            if (vehicles.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted">Brak pojazdów. Dodaj pierwszy pojazd.</td></tr>';
+                return;
+            }
+            
+            tbody.innerHTML = vehicles.map((v, i) => `
+                <tr>
+                    <td>${v.brand}</td>
+                    <td>${v.model}</td>
+                    <td><span class="badge bg-secondary">${v.regNumber}</span></td>
+                    <td>${v.year}</td>
+                    <td>${v.inspectionDate}</td>
+                    <td>
+                        <button class="btn btn-sm btn-warning me-1" onclick="editVehicle(${i})">
+                            Edytuj
+                        </button>
+                        <button class="btn btn-sm btn-danger" onclick="openDeleteModal(${i})">
+                            Usuń
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function showAlert(message, type) {
+            const alertHTML = `
+                <div class="alert alert-${type} alert-dismissible fade show" role="alert">
+                    <strong>${type === 'success' ? 'Sukces!' : 'Uwaga!'}</strong> ${message}
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                </div>
+            `;
+            document.getElementById('alertContainer').innerHTML = alertHTML;
+            
+            setTimeout(() => {
+                const alertEl = document.querySelector('.alert');
+                if (alertEl) {
+                    alertEl.classList.remove('show');
+                    setTimeout(() => {
+                        document.getElementById('alertContainer').innerHTML = '';
+                    }, 150);
+                }
+            }, 4000);
+        }
+
+        function openAddModal() {
+            editIndex = -1;
+            document.getElementById('modalTitle').textContent = 'Dodaj nowy pojazd';
+            document.getElementById('vehicleForm').reset();
+            document.getElementById('vehicleForm').classList.remove('was-validated');
+        }
+
+        function editVehicle(index) {
+            editIndex = index;
+            const v = vehicles[index];
+            document.getElementById('modalTitle').textContent = 'Edytuj pojazd';
+            document.getElementById('brand').value = v.brand;
+            document.getElementById('model').value = v.model;
+            document.getElementById('regNumber').value = v.regNumber;
+            document.getElementById('year').value = v.year;
+            document.getElementById('inspectionDate').value = v.inspectionDate;
+            document.getElementById('vehicleForm').classList.remove('was-validated');
+            
+            const modal = new bootstrap.Modal(document.getElementById('vehicleModal'));
+            modal.show();
+        }
+
+        function saveVehicle() {
+            const form = document.getElementById('vehicleForm');
+            
+            if (!form.checkValidity()) {
+                form.classList.add('was-validated');
+                showAlert('Wypełnij poprawnie wszystkie wymagane pola.', 'danger');
+                return;
+            }
+
+            const vehicle = {
+                brand: document.getElementById('brand').value.trim(),
+                model: document.getElementById('model').value.trim(),
+                regNumber: document.getElementById('regNumber').value.toUpperCase().trim(),
+                year: parseInt(document.getElementById('year').value),
+                inspectionDate: document.getElementById('inspectionDate').value
+            };
+
+            if (editIndex === -1) {
+                vehicles.push(vehicle);
+                showAlert(`Pojazd ${vehicle.brand} ${vehicle.model} został dodany pomyślnie!`, 'success');
+            } else {
+                vehicles[editIndex] = vehicle;
+                showAlert(`Pojazd ${vehicle.brand} ${vehicle.model} został zaktualizowany!`, 'success');
+            }
+
+            renderTable();
+            const modal = bootstrap.Modal.getInstance(document.getElementById('vehicleModal'));
+            modal.hide();
+        }
+
+        function openDeleteModal(index) {
+            deleteIndex = index;
+            const v = vehicles[index];
+            document.getElementById('deleteVehicleName').textContent = `${v.brand} ${v.model} (${v.regNumber})`;
+            const modal = new bootstrap.Modal(document.getElementById('deleteModal'));
+            modal.show();
+        }
+
+        function confirmDeleteVehicle() {
+            const v = vehicles[deleteIndex];
+            vehicles.splice(deleteIndex, 1);
+            renderTable();
+            showAlert(`Pojazd ${v.brand} ${v.model} został usunięty.`, 'warning');
+            
+            const modal = bootstrap.Modal.getInstance(document.getElementById('deleteModal'));
+            modal.hide();
+        }
+
+        renderTable();
+    </script>
+</body>
+</html>
